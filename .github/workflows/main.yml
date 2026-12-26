@@ -1,0 +1,54 @@
+name: Construire KPA Mobile (APK)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Télécharger le projet
+        uses: actions/checkout@v4
+
+      - name: Configurer Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Les runners GitHub Ubuntu fournissent déjà Android SDK.
+      # On installe les composants nécessaires sans appeler setup-android,
+      # dont la configuration précédente lançait sdkmanager avec un argument invalide.
+      - name: Installer les composants Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "sdkmanager introuvable dans ${ANDROID_HOME}/cmdline-tools"
+            exit 1
+          fi
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Installer Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Le projet fourni ne contient pas gradlew : on utilise le Gradle installé ci-dessus.
+      - name: Construire APK debug
+        working-directory: Android/KPACompanion
+        run: gradle assembleDebug
+
+      - name: Publier APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KPA-Mobile-APK
+          path: Android/KPACompanion/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
